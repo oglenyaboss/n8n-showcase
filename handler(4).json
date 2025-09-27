@@ -1,0 +1,724 @@
+{
+  "name": "handler",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["callback_query", "message"],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [-160, 64],
+      "id": "8aaecf33-2451-4a66-8017-41cf95e96d35",
+      "name": "Telegram Trigger",
+      "webhookId": "={{ $env.TELEGRAM_WEBHOOK_ID }}"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.callback_query.data }}",
+                    "rightValue": "done",
+                    "operator": {
+                      "type": "string",
+                      "operation": "startsWith"
+                    },
+                    "id": "d4b1819f-2c6f-4884-8fa4-50f3714c2141"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "215a6a35-9128-46c8-8419-721a73e5eb1e",
+                    "leftValue": "={{ $json.callback_query.data }}",
+                    "rightValue": "reflect",
+                    "operator": {
+                      "type": "string",
+                      "operation": "startsWith"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [288, -48],
+      "id": "cccd2a9e-5694-47c9-8604-d425fe436486",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.callback_query.data }}",
+                    "rightValue": "nt",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "80a50c54-c6b7-4f4b-ae7b-b12795c29cf5"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "013ad601-46c3-4585-abf9-c9b47d68fb08",
+                    "leftValue": "={{ $json.callback_query.data }}",
+                    "rightValue": "gh",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [512, -144],
+      "id": "45efff6c-8750-4092-8a82-bbdb055270e4",
+      "name": "Switch1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n    \"query\": \"mutation($projectId: ID!, $itemId: ID!, $statusFieldId: ID!, $doneOptionId: String!) { updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $statusFieldId, value: { singleSelectOptionId: $doneOptionId } }) { projectV2Item { id } } }\",\n    \"variables\": {\n        \"projectId\": \"<GITHUB_PROJECT_ID>\",\n        \"itemId\": \"{{ $json.taskId }}\",\n        \"statusFieldId\": \"<GITHUB_STATUS_FIELD_ID>\",\n        \"doneOptionId\": \"<GITHUB_DONE_OPTION_ID>\"\n    }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [800, 64],
+      "id": "cedf1ec6-1a8a-4af2-b70a-e619d7ab89e1",
+      "name": "github2",
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "update",
+        "pageId": {
+          "__rl": true,
+          "value": "={{ $json.callback_query.data.slice(8) }}",
+          "mode": "id"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Status|status",
+              "statusValue": "Done"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [800, -160],
+      "id": "b6641035-d8e0-4d68-8804-772339e5a28f",
+      "name": "Update a database page"
+    },
+    {
+      "parameters": {
+        "operation": "editMessageText",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "messageId": "={{ $json.callback_query.message.message_id }}",
+        "text": "={{ $json.callback_query.message.text }}\n\n<b>✍️ Что помешало? Ответь на ЭТО сообщение своим комментарием.</b>\n<code>Ref: {{ $json.callback_query.data.replace('reflect_', '') }}</code>",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [512, 64],
+      "id": "194aef92-5fda-4be9-baf1-9234bdc3963a",
+      "name": "Telegram",
+      "webhookId": "={{ $env.TELEGRAM_WEBHOOK_ID }}",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ Object.keys($json)[1] }}",
+                    "rightValue": "callback_query",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "2f52ad72-1e45-4f0f-af42-a163dc6c33b6"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8c95314d-57a7-4562-9630-0f304335c794",
+                    "leftValue": "={{ Object.keys($json)[1] }}",
+                    "rightValue": "message",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [64, 64],
+      "id": "1dfd5707-5028-4135-ae09-ea939ac3f467",
+      "name": "Switch2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d1f83f66-7e3a-44a8-b98f-3f8c54c986b4",
+              "leftValue": "={{ $json.message.reply_to_message }}",
+              "rightValue": "",
+              "operator": {
+                "type": "object",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [288, 256],
+      "id": "ddfa6d79-8773-496b-9aca-78958722302f",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "const repliedToText = $json.message.reply_to_message.text;\nconst comment = $json.message.text;\n\n// Ищем наш спрятанный ID\nconst match = repliedToText.match(/Ref: (gh_.+|nt_.+)/);\n\nif (!match) {\n  // Это ответ не на то сообщение, игнорируем\n  return null; \n}\n\nconst fullId = match[1]; // gh_... или nt_...\nconst parts = fullId.split('_');\nconst source = parts[0];\nconst taskId = parts.slice(1).join('_');\n\nreturn [{\n  json: {\n    comment: comment,\n    source: source,\n    taskId: taskId\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [512, 256],
+      "id": "acc4e811-1fe3-4973-90d5-89ee338a30f0",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [752, 672],
+      "id": "8870a8ee-2df3-4609-8774-0db7a0912083",
+      "name": "Google Gemini Chat Model3"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ты — опытный тимлид. Проанализируй отчет разработчика о прогрессе по задаче. Твоя задача — суммировать его в краткий, ясный и профессиональный комментарий для таск-трекера (GitHub/Notion).\n\n### Правила:\n1.  Сохрани ключевую суть проблемы.\n2.  Убери лишние эмоции и вводные фразы.\n3.  Отформатируй результат в виде короткого текста. Можно использовать буллет-поинты.\n\n### Отчет разработчика:\n{{ $json.comment }}\n\n### Твой суммированный комментарий:",
+        "needsFallback": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [736, 448],
+      "id": "c49c6ddc-915a-4876-a5bd-681ca8c35321",
+      "name": "Basic LLM Chain3"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [880, 672],
+      "id": "2cadee5c-38eb-4554-a522-aef56c9df025",
+      "name": "Google Gemini Chat Model4"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.source }}",
+                    "rightValue": "gh",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "f8c26721-029a-4652-abb7-fa1d402d6b36"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "229b0a73-010b-4d60-a230-bf41dd3376bb",
+                    "leftValue": "={{ $json.source }}",
+                    "rightValue": "nt",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1312, 256],
+      "id": "d3394ff7-5b25-40d3-bb91-c41a6057633a",
+      "name": "Switch3"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n    ({\n        \"query\": \"mutation($issueId: ID!, $commentBody: String!) { addComment(input: {subjectId: $issueId, body: $commentBody}) { commentEdge { node { id } } } }\",\n        \"variables\": {\n            \"issueId\": $json.data.node.content.id, // <--- ВОТ ГЛАВНОЕ ИЗМЕНЕНИЕ!\n            \"commentBody\": `📝 **Вечерняя рефлексия:**\\n\\n${$json.text}`\n        }\n    })\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1984, 256],
+      "id": "f0cc9d20-7c6f-42c3-8f85-f43a6367983d",
+      "name": "github1"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [1088, 256],
+      "id": "56264cd6-39df-4ae7-9dea-1545ad9cf849",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "update",
+        "pageId": {
+          "__rl": true,
+          "value": "={{ $json.taskId }}",
+          "mode": "id"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Reason|rich_text",
+              "textContent": "={{ $json.text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [1536, 432],
+      "id": "e851d30d-09ea-448d-b507-78a3ba8bd91d",
+      "name": "Update a database page1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n    ({\n        \"query\": \"query($item_id: ID!) { node(id: $item_id) { ... on ProjectV2Item { content { ... on Issue { id } } } } }\",\n        \"variables\": {\n            \"item_id\": $json.taskId\n        }\n    })\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1536, 144],
+      "id": "9fcdf873-b5e7-4468-8245-5636ed441ec8",
+      "name": "github"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [1760, 256],
+      "id": "4dbd6704-87e7-43cb-8f15-7f6942822342",
+      "name": "Merge1"
+    },
+    {
+      "parameters": {
+        "operation": "editMessageText",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "messageId": "={{ $('Switch1').item.json.callback_query.message.message_id }}",
+        "text": "=<b>{{ $('Switch1').item.json.callback_query.message.text }}</b>\n\n<b>✅ Отмечено Done</b>",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [1072, -176],
+      "id": "7e35f95c-f6a5-4d48-a333-7677d41fe1c2",
+      "name": "Telegram1",
+      "webhookId": "={{ $env.TELEGRAM_WEBHOOK_ID }}",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "editMessageText",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "messageId": "={{ $('Switch1').item.json.callback_query.message.message_id }}",
+        "text": "={{ $('Switch1').item.json.callback_query.message.text }}\n\n<b>✅ Отмечено Done</b>",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [1104, 48],
+      "id": "4a4fa3f2-9bb1-460e-a146-841989f3fffd",
+      "name": "Telegram2",
+      "webhookId": "={{ $env.TELEGRAM_WEBHOOK_ID }}",
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Switch2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Switch1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch1": {
+      "main": [
+        [
+          {
+            "node": "Update a database page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "github2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch2": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model3": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model4": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain3": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Switch3": {
+      "main": [
+        [
+          {
+            "node": "github",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "Update a database page1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Switch3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "github": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "github1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update a database page": {
+      "main": [
+        [
+          {
+            "node": "Telegram1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "github2": {
+      "main": [
+        [
+          {
+            "node": "Telegram2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "01a2ab94-6075-4898-8d35-ca7cb1215243",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a54e82602b0d2e6f156fc4df305970362c56c970bb3da943ea1f9ca3342662f2"
+  },
+  "id": "z0ayUZXJKmvwqrx7",
+  "tags": []
+}

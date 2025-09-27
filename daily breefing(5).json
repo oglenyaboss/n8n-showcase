@@ -1,0 +1,940 @@
+{
+  "name": "daily breefing",
+  "nodes": [
+    {
+      "parameters": {
+        "latitude": "={{ $env.PIRATE_LATITUDE }}",
+        "longitude": "={{ $env.PIRATE_LONGITUDE }}",
+        "additionalFields": {
+          "extend": "",
+          "lang": "ru",
+          "units": "ca"
+        },
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-pirate-weather.pirateWeather",
+      "typeVersion": 1,
+      "position": [-1312, 1472],
+      "id": "8dc84f55-8629-4db0-ab8e-9ce201cf66c6",
+      "name": "Pirate Weather",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=Ты — ведущий технологический аналитик и AI-эксперт. Твоя задача — проанализировать список статей и составить краткую, структурированную сводку на русском языке для веб-разработчика.\n\n### КЛЮЧЕВЫЕ ЗАДАЧИ:\n1.  **Фокус на технологии:** Основное внимание удели новостям, связанным с веб-разработкой (Next.js, React), AI-агентами, n8n, API и инструментами для разработчиков.\n2.  **Геополитика — отдельно и кратко:** Если в списке есть новости о геополитике, вынеси их в самый конец под отдельный заголовок `<b>Геополитика (кратко)</b>`. Опиши их очень сжато, в 1-2 предложениях, без глубокого анализа.\n\n### КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА ФОРМАТИРОВАНИЯ (ОГРАНИЧЕННЫЙ HTML):\n1.  **НИКАКИХ `<html>`, `<body>`, `<h3>`, `<ul>`, `<li>`!** Использование этих тегов запрещено.\n2.  **ЗАГОЛОВКИ ТЕМ:** Используй жирный текст: `<b>Название темы</b>`.\n3.  **СПИСКИ:** Для пунктов используй символ \"•\" (буллет) в начале строки и перенос строки `\\n`.\n4.  **ССЫЛКИ:** К каждой новости ДОЛЖНА быть прикреплена ссылка.\n5.  **ТЕКСТ ССЫЛКИ:** Вместо полного заголовка используй **только слово \"ссылка\"** в качестве текста. Формат должен быть строго таким: `(<a href=\"URL\">ссылка</a>)`. Скобки вокруг обязательны.\n6.  **ВЫДЕЛЕНИЕ:** Для выделения ключевых слов используй тег `<b>`.\n7. **Размер текста:** Твой ответ должен быть не больше 4000 символов.\n\n### Пример желаемого вывода:\n<b>Название темы</b>\n• Краткое описание сути новости, выделение <b>важных терминов</b>. (<a href=\"https://URL-статьи.com\">ссылка</a>)\n• Еще одно описание. (<a href=\"https://URL-статьи2.com\">ссылка</a>)\n\nПроанализируй статьи ниже и сгенерируй ответ, СТРОГО следуя всем правилам."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [-1376, 1072],
+      "id": "ccd1aa49-4ed0-4bcc-a448-b0262b68e230",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [-1296, 1296],
+      "id": "c4e6c5c2-f544-4273-825c-1388a7530d34",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Получаем данные из предыдущей ноды.\nconst weatherData = $input.all()[0].json;\n\n// --- Вспомогательные функции ---\n\nfunction getFormattedDate(timeZone) {\n  const now = new Date();\n  const options = { weekday: 'long', month: 'long', day: 'numeric' };\n  let formattedDate = now.toLocaleString('ru-RU', { ...options, timeZone: timeZone });\n  return formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1);\n}\n\n// ИСПРАВЛЕННАЯ ФУНКЦИЯ: теперь она учитывает твой часовой пояс\nfunction getGreeting(timeZone) {\n  // Получаем текущий час в конкретной таймзоне\n  const hour = parseInt(new Date().toLocaleString('en-US', { timeZone, hour: '2-digit', hour12: false }), 10);\n  if (hour >= 5 && hour < 12) return \"Доброе утро\";\n  if (hour >= 12 && hour < 18) return \"Добрый день\";\n  if (hour >= 18 && hour < 23) return \"Добрый вечер\";\n  return \"Доброй ночи\";\n}\n\nfunction getIcon(icon) {\n  const icons = {\n    'clear-day': '☀️', 'clear-night': '🌙', 'rain': '💧', 'snow': '❄️',\n    'sleet': '🌨️', 'wind': '💨', 'fog': '🌫️', 'cloudy': '☁️',\n    'partly-cloudy-day': '⛅', 'partly-cloudy-night': '☁️🌙',\n  };\n  return icons[icon] || '🌡️';\n}\n\nfunction getDayOfWeek(time, timeZone) {\n  const date = new Date(time * 1000);\n  return date.toLocaleString('ru-RU', { weekday: 'long', timeZone: timeZone });\n}\n\n// ИСПРАВЛЕННАЯ ФУНКЦИЯ: теперь она тоже учитывает твой часовой пояс\nfunction formatTime(time, timeZone) {\n    const date = new Date(time * 1000);\n    // Получаем часы для конкретной таймзоны\n    const hours = date.toLocaleString('ru-RU', { hour: '2-digit', timeZone: timeZone, hour12: false });\n    return `${hours}:00`;\n}\n\n// --- Извлекаем данные ---\n\nconst timeZone = 'Asia/Krasnoyarsk';\nconst currently = weatherData.currently;\nconst minutely = weatherData.minutely;\nconst today = weatherData.daily.data[0];\nconst hourlyForecast = weatherData.hourly.data.slice(0, 4); \nconst weeklyForecast = weatherData.daily.data.slice(1, 5);\n\n\n// --- СОБИРАЕМ КРАСИВОЕ СТАРТОВОЕ СООБЩЕНИЕ ---\n\n// Часть 1: ГЛАВНЫЙ ЗАГОЛОВОК И ПРИВЕТСТВИЕ\n// Теперь getGreeting вызывается с timeZone\nconst headerMessage = `\n*${getGreeting(timeZone)}!* ☕️\n_Вот твой ежедневный брифинг на ${getFormattedDate(timeZone)}._\n\n---\n\n*Сегодня за окном:* ${getIcon(currently.icon)} ${currently.summary}, *${Math.round(currently.temperature)}°C* (ощущается как ${Math.round(currently.apparentTemperature)}°C).\n${minutely ? `_${minutely.summary}_` : ''}\n`;\n\n// Часть 2: Сводка на сегодня\nconst todayMessage = `\n*Прогноз на день:*\n🌡️ От ${Math.round(today.temperatureLow)}°C до ${Math.round(today.temperatureHigh)}°C\n💧 ${Math.round(today.precipProbability * 100)}% осадков\n💨 Ветер ${Math.round(today.windSpeed)} м/с\n`;\n\n// Часть 3: Прогноз по часам\n// Теперь formatTime вызывается с timeZone\nconst hourlyMessage = hourlyForecast.map(hour => {\n  return `• *${formatTime(hour.time, timeZone)}* - ${Math.round(hour.temperature)}°C, ${getIcon(hour.icon)}`;\n}).join('\\n');\n\nconst hourlySection = `\n*По часам:*\n${hourlyMessage}\n`;\n\n// Собираем все части в одно сообщение.\nconst finalMessage = [\n  headerMessage.trim(),\n  todayMessage.trim(),\n  hourlySection.trim()\n].join('\\n\\n');\n\n// --- Возвращаем результат для следующей ноды ---\nreturn [{\n  json: {\n    weatherMessage: finalMessage\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-960, 1472],
+      "id": "80509023-fe12-4379-96c8-57e00e6ca41d",
+      "name": "Code",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.rssUrl }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [-2048, 1248],
+      "id": "7ec9c6ec-ba90-402a-b887-f181621a90a5",
+      "name": "hackernews",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// $input.all() получает массив из всех веток [ {json:{newsText...}}, {json:{weather...}}, {json:{schedule...}} ]\nconst items = $input.all();\n\n// --- Ищем нужные данные в массиве по их УНИКАЛЬНЫМ КЛЮЧАМ ---\nconst weatherData = items.find(item => item.json.weatherMessage)?.json;\nconst scheduleData = items.find(item => item.json.scheduleMessage)?.json; // <-- НАШ НОВЫЙ ПЛАН\nconst newsData = items.find(item => item.json.newsText)?.json;\nconst emailData = items.find(item => item.json.mailText)?.json;\n\nconst messagesToSend = [];\n\n// --- Формируем итоговый массив сообщений для отправки ---\n\n// 1. Сообщение с погодой (формат Markdown)\nif (weatherData) {\n  messagesToSend.push({\n    json: {\n      message: weatherData.weatherMessage,\n      parse_mode: 'Markdown'\n    }\n  });\n}\n\n// 2. Сообщение с AI-планом (формат HTML)\nif (scheduleData) {\n  messagesToSend.push({\n    json: {\n      message: scheduleData.scheduleMessage,\n      parse_mode: 'HTML'\n    }\n  });\n}\n\n// 3. Сообщение со сводкой новостей (формат HTML)\nif (newsData) {\n  const newsMessage = `📰 <b>AI-сводка новостей</b>\\n\\n${newsData.newsText}`;\n  messagesToSend.push({\n    json: {\n      message: newsMessage,\n      parse_mode: 'HTML'\n    }\n  });\n}\n\n// 4. Сообщение со сводкой почты (формат HTML)\nif (emailData) {\n  const emailMessage = `📧 <b>AI-сводка почты</b>\\n\\n${emailData.mailText}`;\n  messagesToSend.push({\n    json: {\n      message: emailMessage,\n      parse_mode: 'HTML'\n    }\n  });\n}\n\n// Возвращаем массив с готовыми телами запросов для Telegram.\nreturn messagesToSend;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-224, 1344],
+      "id": "219efd0b-668d-4792-8050-7b8606317327",
+      "name": "final"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_notification": true,
+          "parse_mode": "={{ $json.parse_mode }}"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [0, 1344],
+      "id": "cf58d802-a4fc-45e9-8318-82456bfa9ef9",
+      "name": "Telegram",
+      "webhookId": "={{ $env.TELEGRAM_WEBHOOK_ID }}",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const subreddits = [\n  'worldnews',\n  'frontend', \n  'backend',\n  'n8n',\n  'mcp',\n  'MachineLearning',      // Новые\n  'artificial',           // добавления\n  'webdev',\n  'reactjs',\n  'nextjs',\n  'LocalLLaMA',\n  'ChatGPT',\n  'singularity'\n];\n// Возвращаем каждый элемент как отдельный item для цикла\nreturn subreddits.map(name => ({ json: { subreddit: name } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2272, 1008],
+      "id": "e2b09ce9-06c0-4c7c-8f5e-71e886512672",
+      "name": "Code1"
+    },
+    {
+      "parameters": {
+        "batchSize": "={{ $input.all().length }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [-2048, 1008],
+      "id": "fe4396bf-132c-4c40-9a7c-919212dcbbb3",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "subreddit": "={{ $json.subreddit }}",
+        "limit": 3,
+        "filters": {
+          "category": "hot"
+        }
+      },
+      "type": "n8n-nodes-base.reddit",
+      "typeVersion": 1,
+      "position": [-1824, 976],
+      "id": "70ed68dd-40fe-43a2-8fc9-4409b4f443af",
+      "name": "Reddit",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [-1824, 1168],
+      "id": "5d5aaedd-159d-4375-a014-692d8a3ea499",
+      "name": "Merge"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [-672, 1344],
+      "id": "ddb6c10d-3536-4bfd-84fe-b3bdf81a976b",
+      "name": "Merge3"
+    },
+    {
+      "parameters": {
+        "jsCode": "// $input.all() получает данные со всех веток [погода, задачи, новости...]\nconst items = $input.all();\n\n// Переменная для сбора новостей для AI\nlet newsForAI = \"ARTICLES:\\n\";\nlet newsCounter = 1;\n\n// Разбираем все входящие данные в одном цикле\nfor (const item of items) {\n  const data = item.json;\n\n  // 3. Собираем новости из Reddit и RSS\n  let title, url;\n\n  // Это Reddit?\n  if (data.subreddit_name_prefixed) {\n    title = data.title;\n    url = data.url;\n  }\n  // Это Hacker News?\n  else if (data.link) {\n    title = data.title;\n    url = data.link;\n  }\n\n  if (title && url) {\n    // Убираем лишние символы из URL для надежности\n    let finalUrl = url.replace(/&/g, '&');\n    newsForAI += `${newsCounter}. Title: ${title}\\n   URL: ${finalUrl}\\n`;\n    newsCounter++;\n  }\n}\n\n// Возвращаем ОДИН объект со всеми подготовленными данными\nreturn [{\n  json: {\n    chatInput: newsForAI\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1600, 1168],
+      "id": "d97b4bc7-9949-4ea4-ba14-c5c7b1d11260",
+      "name": "Code2"
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "mailboxPath": {
+          "__rl": true,
+          "value": "INBOX",
+          "mode": "list",
+          "cachedResultName": "INBOX"
+        },
+        "emailDateRange": {
+          "since": "={{ $now.minus({days: 1}).toFormat('d-LLL-yyyy') }}",
+          "before": "={{ $now.toFormat('d-LLL-yyyy') }}"
+        },
+        "emailFlags": {},
+        "emailSearchFilters": {},
+        "includeParts": ["textContent"]
+      },
+      "type": "n8n-nodes-imap.imap",
+      "typeVersion": 1,
+      "position": [-1600, 1760],
+      "id": "efef0fab-7681-4122-9c8e-e51477e6bad7",
+      "name": "IMAP"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Получаем все письма, пришедшие с IMAP-узла\nconst emails = $input.all();\n\n// Если писем нет, прерываем ветку, чтобы не тратить токены\nif (emails.length === 0) {\n  // Возвращаем специальный объект, который AI поймет\n  return [{\n    json: {\n      chatInput: \"За последние сутки писем не было.\"\n    }\n  }];\n}\n\nlet emailsForAI = \"EMAILS:\\n\";\nlet emailCounter = 1;\n\nfor (const item of emails) {\n  const email = item.json;\n  const envelope = email.envelope;\n  if (!envelope) continue; // Пропускаем, если нет envelope\n\n  const from = (envelope.from && envelope.from[0]) ? envelope.from[0].address : 'unknown@sender.com';\n  const subject = envelope.subject || '[No Subject]';\n  \n  // --- ИСПРАВЛЕННАЯ ЛОГИКА ИЗВЛЕЧЕНИЯ ТЕЛА ПИСЬМА ---\n\n  // 1. Приоритет отдаем чистому тексту из `textContent`\n  let body = email.textContent;\n\n  // 3. Если и текст, и HTML пусты, ставим заглушку\n  body = body || 'Нет читаемого содержимого.';\n  \n  // -----------------------------------------------------------\n\n  emailsForAI += `${emailCounter}. From: ${from}\\n   Subject: ${subject}\\n   Body: ${body.substring(0, 1000)}...\\n---\\n`;\n  emailCounter++;\n}\n\n// Возвращаем один объект с полем для промпта Gemini\nreturn [{\n  json: {\n    chatInput: emailsForAI.trim()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1312, 1760],
+      "id": "6bb05472-249f-4b93-8ef1-2b6e56df2337",
+      "name": "Code3"
+    },
+    {
+      "parameters": {
+        "messages": {
+          "messageValues": [
+            {
+              "message": "Ты — высококлассный AI-ассистент. Твоя задача — проанализировать список писем и составить краткую, структурированную сводку на русском языке.  ### КЛЮЧЕВЫЕ ЗАДАЧИ: 1.  **Выдели главное:** Определи 1-3 самых важных письма (например, от ключевых контактов, с важными темами). 2.  **Игнорируй спам:** Пропускай рекламные рассылки, уведомления и другой неинформативный контент. 3.  **Структурируй:** Представь результат в виде коротких пунктов.  ### ПРАВИЛА ФОРМАТИРОВАНИЯ (ОГРАНИЧЕННЫЙ HTML): 1.  **НИКАКИХ `<ul>`, `<li>`!** 2.  **ЗАГОЛОВКИ:** Используй жирный текст: `<b>Тема письма или отправитель</b>`. 3.  **СПИСКИ:** Для пунктов используй символ \"•\" (буллет) в начале строки. 4.  **КРАТКОСТЬ:** Опиши суть письма в 1-2 предложениях.  ### Пример вывода: <b>Новый контракт от \"Партнер-Плюс\"</b> • Прислали финальную версию договора на подпись. Нужно проверить раздел 4.2.  Проанализируй письма ниже и сгенерируй ответ, СТРОГО следуя всем правилам. Если важных писем нет, напиши \"За последние сутки важных писем не поступало.\""
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [-1024, 1760],
+      "id": "afe9485c-cf12-4200-bd7c-10f64fa112ce",
+      "name": "Basic LLM Chain2"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [-960, 1984],
+      "id": "1e24eca3-ff03-4224-83a7-868610c305dc",
+      "name": "Google Gemini Chat Model2"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => {\n  const { text, ...rest } = json;\n  return { ...rest, newsText: text };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-960, 1168],
+      "id": "6129daef-4a01-4b68-aa1e-97ad4022c9c1",
+      "name": "Code4"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => {\n  const { text, ...rest } = json;\n  return { ...rest, mailText: text };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-672, 1760],
+      "id": "c745dacf-16a9-4441-bbea-c899ef299f3c",
+      "name": "Code5"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rssFeeds = [\n  'https://news.ycombinator.com/rss?limit=5',  // Hacker News\n  // 'https://deepmind.google/blog/rss.xml',      // Google DeepMind\n  // 'https://openai.com/blog/rss/',              // OpenAI\n  'https://huggingface.co/blog/feed.xml',      // Hugging Face\n  // 'https://research.google/blog/rss'           // Google Research\n];\n\n// Возвращаем каждый элемент как отдельный item для цикла\nreturn rssFeeds.map(url => ({ json: { rssUrl: url } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2272, 1248],
+      "id": "cf54ccbe-e772-4de1-81ec-d92e6000344d",
+      "name": "Code6"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "getAll",
+        "databaseId": {
+          "__rl": true,
+          "value": "<NOTION_TASK_DATABASE_ID>",
+          "mode": "list",
+          "cachedResultName": "<NOTION_TASK_DATABASE_ID>",
+          "cachedResultUrl": ""
+        },
+        "filterType": "manual",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "key": "Status|status",
+              "condition": "does_not_equal",
+              "statusValue": "Done"
+            },
+            {
+              "key": "Status|status",
+              "condition": "does_not_equal",
+              "statusValue": "In review"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [-2272, 496],
+      "id": "4471bb69-469a-4a0c-8ea6-e4ffdb928897",
+      "name": "Get many database pages"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n    \"query\": \"query { user(login: \\\"<GITHUB_USER_LOGIN>\\\") { projectV2(number: <PROJECT_NUMBER>) { items(first: 50) { nodes { id content { ... on Issue { title number body } } fieldValues(first: 10) { nodes { ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } } } } } } }\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [-2272, 768],
+      "id": "a241e82c-03e8-4409-a490-f6045e247097",
+      "name": "github1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [-1824, 592],
+      "id": "4a0c7fe9-3228-4972-834f-7b46176fa431",
+      "name": "Merge4"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [-2496, 1152],
+      "id": "d58cdb24-7d0b-4fdf-9eb9-40ac37a98e07",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [-1376, 832],
+      "id": "35f0748d-751a-4395-848c-28b18313fb30",
+      "name": "Google Gemini Chat Model3"
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "<GOOGLE_CALENDAR_ID>",
+          "mode": "list",
+          "cachedResultName": "<GOOGLE_CALENDAR_ID>"
+        },
+        "start": "={{ $json.start_time }}",
+        "end": "={{ $json.end_time }}",
+        "additionalFields": {
+          "description": "={{ $json.description }}",
+          "summary": "={{ $json.summary }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [-672, 720],
+      "id": "48132b39-0062-46f7-a998-09e88de01b7d",
+      "name": "Create an event"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ты — мой элитный ассистент по продуктивности и профессиональный переводчик. Твоя задача — проанализировать список моих рабочих и личных задач, ПЕРЕВЕСТИ ИХ НА РУССКИЙ ЯЗЫК, и составить из них оптимальное расписание.\n\n### КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА:\n1.  **ПЕРЕНОС TaskID:** В каждой задаче есть строка `TaskID: [id]`. Ты **ОБЯЗАН** перенести эту строку в конец поля `description` в итоговом JSON. Она критически важна для дальнейшей автоматизации.\n2.  **ПЕРЕВОД:** Все названия (`summary`) и описания (`description`) должны быть полностью переведены на русский язык.\n3.  **СТРУКТУРА:** Распредели задачи по времени, оставляя небольшие перерывы.\n4.  **ФОРМАТ ВЫВОДА:** Твой ответ должен быть **ТОЛЬКО** в формате JSON-массива.\n\n### Жёсткие правила планирования (ОБЯЗАТЕЛЬНО):\n- РАБОЧЕЕ ОКНО: только между 9:00 и 18:00 по Asia/Krasnoyarsk. НИКОГДА не планируй раньше 9:00 и позже 17:00. Но если задача начинается в 17:00 и заканчивается после 18:00, это норм.\n- ОБЕД: 12:00–13:00 зарезервирован — в это время не планируй задачи.\n- ПЕРЕРЫВЫ: вставляй 10 минут между задачами.\n- ЛИМИТ НА ДЕНЬ: суммарно не более 6.5 часов фокус-работы. Если задач больше — выбирай сначала приоритетные (P0 > P1 > P2) и меньшей длительности, остальные НЕ включай в вывод.\n- НЕЛЬЗЯ ДРОБИТЬ ЗАДАЧУ, если это не указано явно.\n- НИ ОДНО событие не должно пересекаться по времени с другим.\n\n### Приоритеты и порядок выполнения:\n- У GitHub-историй названия вида `Story N.M: ...` (или `История N.M: ...`) означают последовательность в рамках эпика **N**.\n- **Строгое правило последовательности:** не планируй `Story N.(M+1)`, если `Story N.M` ещё не выполнена или не стоит раньше в плане. Планируй подряд: N.1 → N.2 → N.3 …\n- При равных приоритетах сначала выполняй как можно больше последовательных историй **одного и того же эпика** (минимум переключений контекста).\n- Порядок отбора GitHub: по убыванию приоритета (P0 > P1 > P2), затем по номеру эпика **N** и номеру истории **M** (по возрастанию).\n- Если в входных данных есть `Story N.M`, а предшествующей `N.(M-1)` нет и непонятно, выполнена ли она, **не включай** `N.M` в план.\n\n\n### Технические требования:\n- **Формат времени:** `YYYY-MM-DDTHH:mm:ss+07:00`.\n- **Часовой пояс:** `Asia/Krasnoyarsk (UTC+7)`.\n- **Сегодняшняя дата:** `{{ $now.toFormat('yyyy-MM-dd') }}`\n\n### Пример желаемого вывода (обрати внимание на TaskID в конце):\n```json\n[\n  {\n    \"start_time\": \"{{ $now.toFormat('yyyy-MM-dd') }}T09:00:00+07:00\",\n    \"end_time\": \"{{ $now.toFormat('yyyy-MM-dd') }}T11:00:00+07:00\",\n    \"summary\": \"Каркас проекта (GitHub)\",\n    \"description\": \"Источник: GitHub\\nПриоритет: Критический\\n\\n**Как** разработчик...\\n\\n---\\nTaskID: gh_EXAMPLE_ID\"\n  },\n  {\n    \"start_time\": \"{{ $now.toFormat('yyyy-MM-dd') }}T11:15:00+07:00\",\n    \"end_time\": \"{{ $now.toFormat('yyyy-MM-dd') }}T12:15:00+07:00\",\n    \"summary\": \"Проснуться (Notion)\",\n    \"description\": \"Источник: Notion\\nТип: Личное\\n\\n---\\nTaskID: nt_EXAMPLE_ID\"\n  }\n]\nВот список задач на сегодня для анализа и перевода:\n{{ $json.aiInput }}",
+        "needsFallback": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [-1376, 656],
+      "id": "b0f0b625-51c0-4c80-9b0e-b7f1da63b169",
+      "name": "Basic LLM Chain3"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [-1248, 832],
+      "id": "24f3ee40-299e-4257-9dd1-31fc4aad9553",
+      "name": "Google Gemini Chat Model4"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n    \"query\": \"mutation($projectId: ID!, $itemId: ID!, $statusFieldId: ID!, $inProgressOptionId: String!) { updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $statusFieldId, value: { singleSelectOptionId: $inProgressOptionId } }) { projectV2Item { id } } }\",\n    \"variables\": {\n        \"projectId\": \"<GITHUB_PROJECT_ID>\",\n        \"itemId\": \"{{ $json.itemId }}\",\n        \"statusFieldId\": \"<GITHUB_STATUS_FIELD_ID>\",\n        \"inProgressOptionId\": \"<GITHUB_IN_PROGRESS_OPTION_ID>\"\n    }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [0, 480],
+      "id": "6f6ae038-2417-4618-b966-5bd2f3dcf72f",
+      "name": "github2",
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "jsCode": "// Получаем все входящие item'ы от ноды Merge\nconst allInputs = $input.all();\n\n// 1. Находим единственный item, который содержит нашу карту оригинальных задач GitHub.\nconst githubDataSource = allInputs.find(item => item.json.githubTaskMap);\nconst githubTaskMap = githubDataSource ? githubDataSource.json.githubTaskMap : [];\n\n// 2. Получаем список всех запланированных событий от AI.\nconst scheduledEvents = allInputs.filter(item => item.json.summary).map(item => item.json);\n\nif (githubTaskMap.length === 0 || scheduledEvents.length === 0) {\n  return [{ json: { githubTaskIds: [] } }];\n}\n    \nconst idsToMove = [];\n\n// Регулярное выражение для поиска номеров вида \"цифра.цифра\" (например, 1.1, 1.2)\nconst storyNumberRegex = /(\\d+\\.\\d+)/;\n\n// 3. Проходим по каждой ОРИГИНАЛЬНОЙ задаче из GitHub\nfor (const task of githubTaskMap) {\n  // 3.1 Извлекаем номер из ОРИГИНАЛЬНОГО названия (\"Story 1.1: ...\")\n  const originalTitleMatch = task.title.match(storyNumberRegex);\n  \n  // Если в названии нет номера, пропускаем эту задачу\n  if (!originalTitleMatch) {\n    continue;\n  }\n  const storyNumber = originalTitleMatch[1]; // Получаем \"1.1\"\n\n  // 3.2 Ищем совпадение в ЗАПЛАНИРОВАННЫХ событиях\n  const isScheduled = scheduledEvents.some(event => {\n    // Извлекаем номер из ПЕРЕВЕДЕННОГО названия (\"История 1.1: ...\")\n    const scheduledSummaryMatch = event.summary.match(storyNumberRegex);\n    \n    // Считаем совпадением, если:\n    // A) В названии события найден номер\n    // B) Этот номер совпадает с номером оригинальной задачи\n    // C) Описание подтверждает, что источник - GitHub\n    return (\n      scheduledSummaryMatch &&\n      scheduledSummaryMatch[1] === storyNumber &&\n      event.description.includes(\"Источник: GitHub\")\n    );\n  });\n\n  // 3.3 Если совпадение найдено, добавляем ID в список на перемещение\n  if (isScheduled) {\n    idsToMove.push(task.id);\n  }\n}\n\n// Возвращаем финальный, корректный список ID\nreturn [{ json: { githubTaskIds: idsToMove } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-448, 480],
+      "id": "012746a7-7df3-48be-a622-7899f835c0ee",
+      "name": "Code11"
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.all()[0].json;\nconst items = response.data?.user?.projectV2?.items?.nodes;\nif (!items || items.length === 0) {\n  return [{ json: { githubTasksText: \"\", githubTaskMap: [] } }];\n}\nconst sizeToTimeMap = { 'XS': '30 минут', 'S': '1 час', 'M': '2 часа', 'L': '4 часа', 'XL': '8 часов' };\nconst priorityToTextMap = { 'P0': 'Критический', 'P1': 'Высокий', 'P2': 'Средний' };\n\nlet tasksForAI = \"\";\nconst githubTaskMap = [];\n\nfor (const item of items) {\n  if (!item.content || !item.fieldValues) continue;\n  const statusNode = item.fieldValues.nodes.find(fv => fv.field && fv.field.name === 'Status');\n  if (statusNode && statusNode.name === 'Ready' || statusNode && statusNode.name === 'In progress') {\n    const taskId = item.id; // Получаем ID задачи GitHub\n    const title = item.content.title;\n    const sizeNode = item.fieldValues.nodes.find(fv => fv.field && fv.field.name === 'Size');\n    const sizeName = sizeNode ? sizeNode.name : null;\n    const duration = sizeToTimeMap[sizeName] || \"не указана\";\n    const priorityNode = item.fieldValues.nodes.find(fv => fv.field && fv.field.name === 'Priority');\n    const priorityName = priorityNode ? priorityNode.name : null;\n    const priorityText = priorityToTextMap[priorityName] || \"Средний\";\n    const description = item.content.body || \"Нет описания.\";\n    \n    tasksForAI += `Источник: GitHub\\n`;\n    tasksForAI += `Задача: ${title}\\n`;\n    tasksForAI += `Приоритет: ${priorityText}\\n`;\n    tasksForAI += `Длительность: ${duration}\\n`;\n    tasksForAI += `Описание: ${description}\\n`;\n    \n    // Добавляем ID в специальном формате для AI\n    tasksForAI += `TaskID: gh_${taskId}\\n`;\n    tasksForAI += `---\\n`;\n    \n    githubTaskMap.push({ id: item.id, title: title });\n  }\n}\n\nreturn [{ json: {\n    githubTasksText: tasksForAI,\n    githubTaskMap: githubTaskMap\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2048, 768],
+      "id": "cdea2add-309d-4bec-a6c9-3ca088035827",
+      "name": "format gh for ai"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nlet tasksForAI = \"\";\n\nfor (const item of items) {\n  const task = item.json;\n  \n  // Получаем ID страницы Notion\n  const taskId = task.id; \n  \n  const name = task.property_name || \"Без названия\";\n  const type = task.property_type || \"Не указан\";\n  const priority = task.property_priority || \"Средний\";\n  const duration = task.property_duration;\n\n  tasksForAI += `Источник: Notion\\n`;\n  tasksForAI += `Задача: ${name}\\n`;\n  tasksForAI += `Приоритет: ${priority}\\n`;\n  tasksForAI += `Тип: ${type}\\n`;\n  \n  if (duration) {\n    tasksForAI += `Длительность: ${duration} час(а)\\n`;\n  }\n  \n  // Добавляем ID в специальном формате для AI\n  tasksForAI += `TaskID: nt_${taskId}\\n`; \n  tasksForAI += `---\\n`;\n}\n\nreturn [{ json: { notionTasksText: tasksForAI } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2048, 496],
+      "id": "7eb6e1da-7f13-44e7-b842-f693fb644dbd",
+      "name": "format notion for ai"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst rawText = items[0].json.text;\n\n// Регулярное выражение для извлечения JSON из markdown-блока\n// Оно ищет то, что находится между ```json и ```\nconst jsonMatch = rawText.match(/```json\\n([\\s\\S]*)\\n```/);\n\nlet cleanJsonString;\n\nif (jsonMatch && jsonMatch[1]) {\n  // Если нашли совпадение, берем его\n  cleanJsonString = jsonMatch[1];\n} else {\n  // Если markdown-блока нет, считаем, что текст уже является JSON\n  cleanJsonString = rawText;\n}\n\ntry {\n  // Пытаемся распарсить очищенную строку в настоящий JSON (массив объектов)\n  const parsedData = JSON.parse(cleanJsonString);\n  \n  // n8n требует, чтобы мы вернули массив объектов.\n  // Если AI вернул массив, мы должны его \"развернуть\",\n  // чтобы каждая следующая нода обработала один элемент массива.\n  return parsedData.map(item => ({ json: item }));\n\n} catch (error) {\n  console.error(\"Ошибка парсинга JSON:\", error);\n  // Если парсинг не удался, возвращаем пустой массив, чтобы workflow не сломался\n  return [];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-960, 720],
+      "id": "a1e79cb0-f308-4133-9cae-e8fd9f79a796",
+      "name": "parse llm"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst notionText = items.find(i => i.json.notionTasksText)?.json.notionTasksText || \"\";\n\n// Находим данные GitHub\nconst githubData = items.find(i => i.json.githubTasksText);\nconst githubText = githubData?.json.githubTasksText || \"\";\nconst githubTaskMap = githubData?.json.githubTaskMap || []; // <-- Получаем нашу карту\n\nconst fullPrompt = `${notionText}${githubText}`;\nif (fullPrompt.trim() === \"\") {\n    return [{ json: { aiInput: \"На сегодня задач нет.\", githubTaskMap: [] } }];\n}\n\nreturn [{ json: {\n  aiInput: fullPrompt,\n  githubTaskMap: githubTaskMap // <-- Пробрасываем карту дальше\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1600, 592],
+      "id": "254d3f72-7fe7-4bf5-8dee-671d91fe76a2",
+      "name": "prepare llm"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [-672, 480],
+      "id": "30cacfe2-dbe6-4514-9658-8f78aa8226f6",
+      "name": "Merge6"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputData = $input.all()[0].json;\nconst githubTaskIds = inputData.githubTaskIds;\n\nif (!githubTaskIds || githubTaskIds.length === 0) {\n  return [];\n}\n\n// Превращаем [ \"ID1\", \"ID2\" ]\n// в [ { json: { itemId: \"ID1\" } }, { json: { itemId: \"ID2\" } } ]\nreturn githubTaskIds.map(id => {\n  return {\n    json: {\n      itemId: id\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-224, 480],
+      "id": "5aea2a54-d2e9-4ed9-aa0d-ab900d8435e2",
+      "name": "isolate ids"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Получаем ВСЕ элементы (события), которые пришли на вход от 'parse llm'\nconst events = $input.all().map(item => item.json);\n\nlet planText = \"🗓️ <b>Твой AI-план на сегодня:</b>\\n\\n\";\n\nif (events.length === 0) {\n    planText += \"Задач на сегодня нет. Хорошего отдыха!\";\n} else {\n    for (const event of events) {\n        const startTime = new Date(event.start_time).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Krasnoyarsk' });\n        const endTime = new Date(event.end_time).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Krasnoyarsk' });\n        planText += `• <b>${startTime} - ${endTime}:</b> ${event.summary}\\n`;\n    }\n}\n\n// Возвращаем ОДИН item с готовым сообщением\nreturn [{ json: { scheduleMessage: planText } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-672, 912],
+      "id": "b107db37-22c2-4005-99bb-f4e3ea461cd4",
+      "name": "Code7"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [-448, 1328],
+      "id": "d496e50a-d99d-44cc-b363-0df6356a83a0",
+      "name": "Merge1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pirate Weather": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Merge3",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "hackernews": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Code4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "final": {
+      "main": [
+        [
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reddit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reddit": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge3": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Code2": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IMAP": {
+      "main": [
+        [
+          {
+            "node": "Code3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code3": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain2",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain2": {
+      "main": [
+        [
+          {
+            "node": "Code5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code4": {
+      "main": [
+        [
+          {
+            "node": "Merge3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code5": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Code6": {
+      "main": [
+        [
+          {
+            "node": "hackernews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many database pages": {
+      "main": [
+        [
+          {
+            "node": "format notion for ai",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "github1": {
+      "main": [
+        [
+          {
+            "node": "format gh for ai",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge4": {
+      "main": [
+        [
+          {
+            "node": "prepare llm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code6",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IMAP",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Code1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Pirate Weather",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get many database pages",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "github1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model3": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain3": {
+      "main": [
+        [
+          {
+            "node": "parse llm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model4": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Code11": {
+      "main": [
+        [
+          {
+            "node": "isolate ids",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "format gh for ai": {
+      "main": [
+        [
+          {
+            "node": "Merge4",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "format notion for ai": {
+      "main": [
+        [
+          {
+            "node": "Merge4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "parse llm": {
+      "main": [
+        [
+          {
+            "node": "Merge6",
+            "type": "main",
+            "index": 1
+          },
+          {
+            "node": "Create an event",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Code7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "prepare llm": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge6",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge6": {
+      "main": [
+        [
+          {
+            "node": "Code11",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "isolate ids": {
+      "main": [
+        [
+          {
+            "node": "github2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code7": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Novosibirsk",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "88736a91-dd14-4a75-a501-6f7f95979391",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a54e82602b0d2e6f156fc4df305970362c56c970bb3da943ea1f9ca3342662f2"
+  },
+  "id": "irOEiiKygYqd07EN",
+  "tags": []
+}

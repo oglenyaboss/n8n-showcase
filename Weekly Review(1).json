@@ -1,0 +1,253 @@
+{
+  "name": "Weekly Review",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [5],
+              "triggerAtHour": 21
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "id": "a83d08e4-5598-4524-a10a-e2b311580206",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d79be241-f854-4fa3-a910-9f1e0ab3471f",
+              "name": "weekStart",
+              "value": "={{ $now.setZone('Asia/Novosibirsk').startOf('week').plus({ days: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "71d821ae-b627-4458-97d7-ebd6a05178c7",
+              "name": "weekEnd",
+              "value": "={{ $now.setZone('Asia/Novosibirsk').startOf('week').plus({ days: 5 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [192, 0],
+      "id": "0f00df97-9eb2-49b8-bc9b-2641414d0af2",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "getAll",
+        "databaseId": {
+          "__rl": true,
+          "value": "<NOTION_DAILY_LOG_DATABASE_ID>",
+          "mode": "list",
+          "cachedResultName": "<NOTION_DAILY_LOG_DATABASE_ID>"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [400, 0],
+      "id": "0a92938f-99a2-424b-9572-599a8c1a78e6",
+      "name": "Get many database pages"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ОЖИДАНИЕ ВХОДА:\n// - Из одной ветки: массив страниц (как у тебя в примере) ИЛИ items по одной странице.\n// - Из другой ветки (через Merge): один item с полями weekStart/weekEnd (\"YYYY-MM-DD\").\n// Пример страницы: { id, name: \"2025-09-19\", property_productive_h: 1.3, property_top_distractions: \"Entertainment 0.67h\", ... }\n\nconst inputs = $input.all().map(i => i.json);\n\n// 1) вытащим границы недели\nlet weekStart = $('Edit Fields').first().json.weekStart, weekEnd = $('Edit Fields').first().json.weekEnd;\n\nif (!weekStart || !weekEnd) {\n  throw new Error('Нет weekStart/weekEnd во входных данных. Подай их из Set-ноды через Merge.');\n}\n\n// 2) соберём массив страниц\nlet pages = [];\nfor (const it of inputs) {\n  if (Array.isArray(it)) { pages = it; break; }            // один item с массивом страниц\n  if (it && it.id && (it.name || it.property_date)) {      // или каждая страница отдельным item'ом\n    pages.push(it);\n  }\n}\n\n// 3) фильтр по дате: берём property_date или name (формат YYYY-MM-DD)\nfunction pickDate(pg) {\n  const d = (pg.property_date || pg.name || '').slice(0, 10);\n  return /^\\d{4}-\\d{2}-\\d{2}$/.test(d) ? d : '';\n}\nconst inRange = pages.filter(pg => {\n  const d = pickDate(pg);\n  return d && d >= weekStart && d <= weekEnd;\n});\n\n// 4) агрегаты\nconst num = v => (isFinite(Number(v)) ? Number(v) : 0);\n\nlet planned = 0, done = 0, missed = 0;\nlet prod = 0, distr = 0, dev = 0, social = 0;\nconst topMap = new Map(); // {категория -> суммарные часы}\n\nfor (const pg of inRange) {\n  planned += num(pg.property_planned);\n  done    += num(pg.property_done);\n  missed  += num(pg.property_missed);\n  prod    += num(pg.property_productive_h);\n  distr   += num(pg.property_distracting_h);\n  dev     += num(pg.property_dev_h);\n  social  += num(pg.property_social_h);\n\n  const topText = (pg.property_top_distractions || '').trim();\n  if (!topText) continue;\n\n  // \"A 0.67h; B 0.30h\" или \"Entertainment 0.67h\"\n  topText.split(';').forEach(piece => {\n    const s = piece.trim();\n    if (!s) return;\n    const m = s.match(/^(.+?)\\s+([\\d.,]+)\\s*h$/i);\n    if (!m) return;\n    const key = m[1].trim();\n    const hours = Number(String(m[2]).replace(',', '.')) || 0;\n    topMap.set(key, (topMap.get(key) || 0) + hours);\n  });\n}\n\n// 5) топ отвлечений недели (до 3)\nconst topWeekArr = Array.from(topMap.entries())\n  .sort((a,b) => b[1] - a[1])\n  .slice(0,3)\n  .map(([k,h]) => `${k} ${h.toFixed(2)}h`);\nconst topWeek = topWeekArr.join('; ') || '—';\n\nlet focusSum = 0, focusCnt = 0;\nfor (const pg of inRange) {\n  const fs = Number(pg.property_focus_score);\n  if (isFinite(fs)) { focusSum += fs; focusCnt += 1; }\n}\n\n// Средний фокус по дням, если есть данные\nlet weeklyFocus = focusCnt ? Math.round(focusSum / focusCnt) : null;\n\n// Фоллбек: если нет дневных фокусов, оценим по недели (Prod vs Distr)\nif (weeklyFocus == null) {\n  const PD = prod + distr;\n  if (PD > 0) {\n    // 50% при равенстве, к 100% при прод>дистр, к 0% при дистр>прод\n    weeklyFocus = Math.round(50 + 50 * (prod - distr) / PD);\n  }\n}\n\n// 6) итог для следующих нод (LLM / Notion Create Page)\nreturn [{\n  json: {\n    weekStart,\n    weekEnd,\n    daysCount: inRange.length,\n    totals: {\n      planned,\n      done,\n      missed,\n      prod: +prod.toFixed(2),\n      distr: +distr.toFixed(2),\n      dev: +dev.toFixed(2),\n      social: +social.toFixed(2),\n    },\n    weeklyFocus,\n    topWeek,\n    // если нужно — сами дни (уже отфильтрованные):\n    days: inRange\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [608, 0],
+      "id": "986f3cd4-3279-4b68-b1bb-06f36443195e",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [864, 224],
+      "id": "58e3228f-75d3-46da-9798-2725aa5aa501",
+      "name": "Google Gemini Chat Model3"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ты — коуч продуктивности. Составь краткий недельный рекап (≤ 900 символов), без HTML и эмодзи.\n\nНеделя: {{ $json.weekStart }} — {{ $json.weekEnd }} (дней в отчёте: {{ $json.daysCount }}).\nЗадачи: план {{ $json.totals.planned }}, сделано {{ $json.totals.done }}, перенесено {{ $json.totals.missed }}.\nЧасы: Prod {{ $json.totals.prod }}h, Distr {{ $json.totals.distr }}h, Dev {{ $json.totals.dev }}h, Social {{ $json.totals.social }}h.\nФокус: {{ $json.weeklyFocus }}%.\nТоп отвлечений: {{ $json.topWeek }}.\n\nСформируй строго в таком порядке:\n\nИтог недели\n1–2 коротких предложения с главным выводом. Если Distr > Prod — явно укажи это.\n\nЦифры\nОдна строка KPI: «Сделано/План: X/Y • Перенос: Z • Prod/Distr: Ah/Bh (Distr ≈ %) • Focus: F%».\n\nЧто мешало\n• До 3 буллетов по данным (топ отвлечений, переносы).\n\nЧто сработало\n• До 3 буллетов (практики, которые сохранить).\n\nФокус на следующую неделю\n• 3 конкретных шага: ограничить главные отвлечения, блоки глубокой работы, реалистичное планирование.",
+        "needsFallback": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [848, 0],
+      "id": "b1fe9f01-8506-4774-965f-7fe1c78c8c70",
+      "name": "Basic LLM Chain3"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [1008, 224],
+      "id": "2b291066-1ad8-42fa-8e10-27cb30c031d1",
+      "name": "Google Gemini Chat Model4"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "value": "<NOTION_WEEKLY_REVIEW_DATABASE_ID>",
+          "mode": "list",
+          "cachedResultName": "<NOTION_WEEKLY_REVIEW_DATABASE_ID>"
+        },
+        "title": "={{ $('Code in JavaScript').item.json.weekStart }} - {{ $('Code in JavaScript').item.json.weekEnd }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Avg focus score|number",
+              "numberValue": "={{ $('Code in JavaScript').item.json.weeklyFocus }}"
+            },
+            {
+              "key": "Shipped|number",
+              "numberValue": "={{ $('Code in JavaScript').item.json.totals.done }}"
+            },
+            {
+              "key": "Rolled over|number",
+              "numberValue": "={{ $('Code in JavaScript').item.json.totals.missed }}"
+            },
+            {
+              "key": "Total Prod/Distr (week)|number",
+              "numberValue": "={{ $('Code in JavaScript').item.json.totals.prod / $('Code in JavaScript').item.json.totals.distr.round() }}"
+            },
+            {
+              "key": "Summary|rich_text",
+              "richText": true,
+              "text": {
+                "text": [
+                  {
+                    "text": "={{ $json.text }}",
+                    "annotationUi": {}
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [1200, 0],
+      "id": "7fee345b-a08b-46b5-8c92-b260ee5869ea",
+      "name": "Create a database page"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Get many database pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many database pages": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model3": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model4": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain3": {
+      "main": [
+        [
+          {
+            "node": "Create a database page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Novosibirsk",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "30d5a37e-b577-4c0c-878d-a5710c363b31",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a54e82602b0d2e6f156fc4df305970362c56c970bb3da943ea1f9ca3342662f2"
+  },
+  "id": "N0hAdQZ5hYhconZj",
+  "tags": []
+}

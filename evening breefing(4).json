@@ -1,0 +1,164 @@
+{
+  "name": "evening breefing",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 20
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-272, 0],
+      "id": "c27c8af9-4704-4c2c-b99d-dc8e9c97db99",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "<GOOGLE_CALENDAR_ID>",
+          "mode": "list",
+          "cachedResultName": "<GOOGLE_CALENDAR_ID>"
+        },
+        "timeMin": "={{ $now.setZone('Asia/Krasnoyarsk').startOf('day').toISO() }}",
+        "timeMax": "={{ $now.setZone('Asia/Krasnoyarsk').endOf('day').toISO() }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [16, 0],
+      "id": "8b7d4d71-5ebf-4142-bad8-d2fbfe7b15a3",
+      "name": "Get many events"
+    },
+    {
+      "parameters": {
+        "jsCode": "const events = $input.all();\n\nif (events.length === 0) {\n  return [{ json: { noEvents: true } }];\n}\n\nconst taskIdRegex = /---\\nTaskID: (gh_.+|nt_.+)/;\nconst taskData = [];\n\n// Создаем \"стартовое\" сообщение без кнопок\ntaskData.push({\n  json: {\n    messageText: \"Добрый вечер! Пора подвести итоги. ☕️\\n\\nДавай разберем, как прошел твой день. Что из этого было завершено?\",\n    buttonsText: [], // Пустой массив кнопок\n    buttonsCallback: [] // Пустой массив колбеков\n  }\n});\n\n// Для каждой задачи создаем отдельный объект\nfor (const item of events) {\n  const event = item.json;\n  const match = event.description?.match(taskIdRegex);\n  if (!match) continue;\n\n  const taskId = match[1];\n  const summary = event.summary;\n  \n  taskData.push({\n    json: {\n      messageText: `• <b>${summary}</b>`,\n      buttonsText: [\"✅ Завершено\", \"🤔 Обсудить\"], // Массив с текстами кнопок\n      buttonsCallback: [`done_${taskId}`, `reflect_${taskId}`] // Массив с колбеками\n    }\n  });\n}\n\nreturn taskData;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [208, 0],
+      "id": "65b9077e-fd2f-4cf6-b77b-9c100e6907bb",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.messageText }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.buttonsText[0] }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.buttonsCallback[0] }}"
+                    }
+                  },
+                  {
+                    "text": "={{ $json.buttonsText[1] }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.buttonsCallback[1] }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_notification": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [496, 80],
+      "id": "13169508-79ff-436c-bd40-50e31ed57bd4",
+      "name": "Telegram",
+      "webhookId": "={{ $env.TELEGRAM_WEBHOOK_ID }}",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.messageText }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_notification": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [496, -192],
+      "id": "b4ccb48c-81d3-4b7d-8181-c5a786e94afb",
+      "name": "Telegram1",
+      "webhookId": "={{ $env.TELEGRAM_WEBHOOK_ID }}",
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get many events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many events": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Telegram1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Novosibirsk",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "ec6f8cfc-2367-4ba0-87ec-9fcb87fd516b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a54e82602b0d2e6f156fc4df305970362c56c970bb3da943ea1f9ca3342662f2"
+  },
+  "id": "mkiNAPfHbIjd1x2v",
+  "tags": []
+}

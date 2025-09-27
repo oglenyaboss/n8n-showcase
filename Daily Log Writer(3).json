@@ -1,0 +1,901 @@
+{
+  "name": "Daily Log Writer",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 21
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, -192],
+      "id": "2001cbf7-35ad-42f0-ae98-c0fc65afd9ad",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d79be241-f854-4fa3-a910-9f1e0ab3471f",
+              "name": "dateStr",
+              "value": "={{ $now.setZone('Asia/Novosibirsk').startOf('day').toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "71d821ae-b627-4458-97d7-ebd6a05178c7",
+              "name": "startISO",
+              "value": "={{ $now.setZone('Asia/Novosibirsk').startOf('day').toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "f1ab24e5-6a18-43f3-a916-876fc29d12bb",
+              "name": "endISO",
+              "value": "={{ $now.setZone('Asia/Novosibirsk').endOf('day').toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [208, -192],
+      "id": "54fe1ac2-fdec-412a-9bee-701d9b6c269a",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "<GOOGLE_CALENDAR_ID>",
+          "mode": "list",
+          "cachedResultName": "<GOOGLE_CALENDAR_ID>"
+        },
+        "timeMin": "={{ $json.startISO }}",
+        "timeMax": "={{ $json.endISO }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [448, 160],
+      "id": "1af6b667-544c-4ce7-9d35-5a3f4834e0cc",
+      "name": "Get many events"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ghIds = $json.ghIds;\nreturn [{ json: { ids: ghIds } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1584, -848],
+      "id": "bdafc676-9c1f-4529-9b66-830f1aee6003",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"query($ids:[ID!]!) { nodes(ids:$ids) { ... on ProjectV2Item { id fieldValues(first:20){ nodes { ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } } } } }\",\n  \"variables\": { \"ids\": \"{{ $json.ids }}\" }\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1808, -848],
+      "id": "4fdd9fd1-1208-430d-a6a4-da6bfbd2f466",
+      "name": "github2",
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $input.all()[0].json;\nconst nodes = resp.data?.nodes || [];\nconst doneSet = new Set();\n\nfor (const n of nodes) {\n  if (!n || !n.fieldValues) continue;\n  const fv = n.fieldValues.nodes || [];\n  const status = fv.find(x => x.field && x.field.name === 'Status');\n  if (status && status.name && status.name.toLowerCase() === 'done') {\n    doneSet.add(n.id);\n  }\n}\nreturn [{ json: { ghDoneIds: Array.from(doneSet) } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2032, -848],
+      "id": "cf53b851-204e-4a71-903d-630bbad57a2a",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "afa90af5-f5b5-4981-8268-bd8b476c766d",
+              "leftValue": "={{$json.ntIds && $json.ntIds.length > 0}}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [896, 496],
+      "id": "a40e942a-4f77-4136-b760-43e62818816c",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ids = $json.ntIds || [];\nreturn ids.map(id => ({ json: { pageId: id } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 304],
+      "id": "70769b04-bcff-4f30-8dbd-eaf307ab171e",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "get",
+        "pageId": {
+          "__rl": true,
+          "value": "={{ $json.pageId }}",
+          "mode": "id"
+        }
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [1344, 304],
+      "id": "5f531b7a-9fb2-427f-8286-3baf79732d1d",
+      "name": "Get a database page"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Собираем список Done-страниц по свойству Status\nconst items = $input.all().map(i => i.json);\nconst done = [];\n\nfor (const pg of items) {\n  // Достанем свойство Status. Имя свойства должно совпадать с тем, как оно названо в БД.\n  // В n8n объект приходит в нормализованном виде; чаще всего: pg.properties['Status']?.status?.name\n  const st = $input.first().json.property_status\n  if (st && st.toLowerCase() === 'done') {\n    done.push(pg.id);\n  }\n}\nreturn [{ json: { ntDoneIds: done } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1568, 304],
+      "id": "7f09c18e-8c80-4606-b86d-18f803595215",
+      "name": "Code in JavaScript4"
+    },
+    {
+      "parameters": {
+        "jsCode": "const events = $input.all().map(i => i.json);\nconst taskIdRegex = /---\\nTaskID:\\s+(gh_.+|nt_.+)/;\n\nconst planned = [];\nconst ghIds = [];\nconst ntIds = [];\nconst windows = []; // вот это новое\n\nfor (const ev of events) {\n  const m = ev.description?.match(taskIdRegex);\n  if (!m) continue;\n  const full = m[1]; // gh_... / nt_...\n\n  planned.push({ summary: ev.summary, id: full });\n\n  // Берём временные границы (и для all-day подстрахуемся)\n  const start = ev.start?.dateTime || ev.start?.date;\n  const end   = ev.end?.dateTime   || ev.end?.date;\n  if (start && end) {\n    windows.push({ start, end, id: full, summary: ev.summary });\n  }\n\n  if (full.startsWith('gh_')) ghIds.push(full.slice(3));\n  if (full.startsWith('nt_')) ntIds.push(full.slice(3));\n}\n\nreturn [{ json: { planned, ghIds, ntIds, windows } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [672, 160],
+      "id": "d8da476c-9f0d-486d-b9d5-74d5d533b23b",
+      "name": "parse task ids"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [1792, 240],
+      "id": "29ac2e20-b08b-4c36-b496-5148972f2055",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Получаем данные из трех входящих потоков, которые собрал Merge\nconst [parsed, ghBlock, ntBlock] = $input.all().map(i => i.json);\n\n// 1. Список ЗАПЛАНИРОВАННЫХ задач из календаря\nconst planned = parsed.planned || [];\n\n// 2. Список ФАКТИЧЕСКИ ВЫПОЛНЕННЫХ задач из GitHub\nconst ghDone = new Set(ghBlock.ghDoneTodayIds || []);\n\n// 3. Список ФАКТИЧЕСКИ ВЫПОЛНЕННЫХ задач из Notion\nconst ntDone = new Set((ntBlock && ntBlock.ntDoneIds) || []);\n\nconst missed = [];\nconst donePlanned = []; // Сюда сложим выполненные из числа запланированных\n\n// Проверяем каждую ЗАПЛАНИРОВАННУЮ задачу\nfor (const p of planned) {\n  const id = p.id;\n  let isDone = false;\n\n  if (id.startsWith('gh_')) {\n    // Проверяем, есть ли ее ID в списке выполненных с GitHub\n    if (ghDone.has(id)) {\n      isDone = true;\n    }\n  } else if (id.startsWith('nt_')) {\n    // Проверяем, есть ли ее ID в списке выполненных с Notion\n    if (ntDone.has(id)) {\n      isDone = true;\n    }\n  }\n\n  if (isDone) {\n    donePlanned.push(p);\n  } else {\n    // Если запланировали, но не нашли в списках выполненных - значит, пропустили\n    missed.push(p);\n  }\n}\n\n// Считаем итоговую статистику\nconst plannedCount = planned.length;\n// Общее количество выполненных = все уникальные из GitHub + все уникальные из Notion\nconst doneCount = ghDone.size + ntDone.size;\n// Пропущенные = сколько планировали МИНУС сколько выполнили ИЗ ЗАПЛАНИРОВАННЫХ\nconst missedCount = plannedCount - donePlanned.length;\n\nreturn [{\n  json: {\n    plannedCount,\n    doneCount,\n    missedCount,\n    missed // массив объектов {summary, id} пропущенных задач\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2016, 256],
+      "id": "0196eeb8-cb0d-4432-acd4-0e864cb5f895",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "url": "https://www.rescuetime.com/anapi/data",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "={{ $env.RESCUETIME_API_KEY }}"
+            },
+            {
+              "name": "perspective",
+              "value": "rank"
+            },
+            {
+              "name": "restrict_kind",
+              "value": "overview"
+            },
+            {
+              "name": "restrict_begin",
+              "value": "={{ $json.startISO }}"
+            },
+            {
+              "name": "restrict_end",
+              "value": "={{ $json.endISO }}"
+            },
+            {
+              "name": "format",
+              "value": "json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [448, -448],
+      "id": "b55f55b6-4f51-49b3-a1e7-f1a3718d2b57",
+      "name": "RT overview"
+    },
+    {
+      "parameters": {
+        "url": "https://www.rescuetime.com/anapi/data",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "={{ $env.RESCUETIME_API_KEY }}"
+            },
+            {
+              "name": "perspective",
+              "value": "interval"
+            },
+            {
+              "name": "restrict_kind",
+              "value": "productivity"
+            },
+            {
+              "name": "restrict_begin",
+              "value": "={{ $json.startISO }}"
+            },
+            {
+              "name": "restrict_end",
+              "value": "={{ $json.endISO }}"
+            },
+            {
+              "name": "format",
+              "value": "json"
+            },
+            {
+              "name": "interval",
+              "value": "hour"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [448, -256],
+      "id": "727b8a63-c2b8-4555-8e43-476df943156f",
+      "name": "RT overview1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [672, -352],
+      "id": "75f6d1a1-5e4e-4a1b-8e2c-cbaf676e3d33",
+      "name": "Merge1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Берём два входа и определяем кто есть кто\nconst items = $input.all().map(i => i.json);\nconst overview = items.find(x => x?.row_headers?.includes('Category')) || {};\nconst hourly   = items.find(x => x?.row_headers?.includes('Productivity')) || {};\n\n// ---------- OVERVIEW (категории) ----------\nconst oHdr = overview.row_headers || [];\nconst oIdx = {}; oHdr.forEach((h,i)=>oIdx[h]=i);\nconst oRows = overview.rows || [];\nconst catSec = {};\nfor (const r of oRows) {\n  const cat = r[oIdx['Category']];\n  const sec = r[oIdx['Time Spent (seconds)']] || 0;\n  if (!cat) continue;\n  catSec[cat] = (catSec[cat] || 0) + sec;\n}\n\n// утилита: сумма по категориям, подходящим под любой из регексов\nconst secsFor = (...regexes) =>\n  Object.entries(catSec).reduce((sum,[cat,sec]) => (\n    regexes.some(rx => rx.test(cat)) ? sum + sec : sum\n  ), 0);\n\n// dev/social — просто из названий категорий (без продуктивности)\nconst secDev    = secsFor(/Software Development/i);\nconst secSocial = secsFor(/Social Networking/i, /Communication & Scheduling/i);\n\n// \"топ отвлечений\" по категориям (эвристика: явно отвлекающие категории)\nconst distractorCats = [/Entertainment/i, /Social Networking/i, /News/i, /Shopping/i, /Games?/i];\nconst topDistractions = Object.entries(catSec)\n  .filter(([cat]) => distractorCats.some(rx => rx.test(cat)))\n  .sort((a,b) => b[1] - a[1])\n  .slice(0,3)\n  .map(([name,sec]) => ({ name, hours: +(sec/3600).toFixed(2) }));\n\n// ---------- HOURLY (есть Productivity) ----------\nconst hHdr = hourly.row_headers || [];\nconst hIdx = {}; hHdr.forEach((h,i)=>hIdx[h]=i);\nconst hRows = hourly.rows || [];\n\nlet secProductive = 0;\nlet secDistracting = 0;\nconst hourNeg = {}; // секунды с отрицательной продуктивностью по часу \"HH:MM\"\n\nfor (const r of hRows) {\n  const sec  = r[hIdx['Time Spent (seconds)']] || 0;\n  const prod = r[hIdx['Productivity']];\n  const dt   = r[hIdx['Date']] || '';      // \"YYYY-MM-DDTHH:00:00\"\n  const hhmm = dt.slice(11,16) || '??:??';\n  if (typeof prod === 'number') {\n    if (prod > 0) secProductive += sec;\n    if (prod < 0) {\n      secDistracting += sec;\n      hourNeg[hhmm] = (hourNeg[hhmm] || 0) + sec;\n    }\n  }\n}\nlet totalSec = 0;\nlet sumPulseUnits = 0; // сумма сек * (prod+2)  (0..4 на секунду)\n\nfor (const r of hRows) {\n  const sec  = r[hIdx['Time Spent (seconds)']] || 0;\n  const prod = r[hIdx['Productivity']];\n  const dt   = r[hIdx['Date']] || '';\n  const hhmm = dt.slice(11,16) || '??:??';\n\n  if (typeof prod === 'number') {\n    totalSec += sec;\n    sumPulseUnits += sec * (prod + 2); // -2..2 -> 0..4\n\n    if (prod > 0) secProductive += sec;\n    if (prod < 0) {\n      secDistracting += sec;\n      hourNeg[hhmm] = (hourNeg[hhmm] || 0) + sec;\n    }\n  }\n}\n\n// нормализованный «пульс» 0..100\nconst focusScore = totalSec ? Math.round( (sumPulseUnits / (4 * totalSec)) * 100 ) : null;\n\n// топ-2 часов, где «минусы» максимум\nconst distractionWindows = Object.entries(hourNeg)\n  .sort((a,b)=>b[1]-a[1])\n  .slice(0,2)\n  .map(([h,sec]) => `${h} (~${Math.round(sec/60)} мин)`);\n\n// ---------- Итог ----------\nreturn [{\n  json: {\n    hours: {\n      productive: +(secProductive/3600).toFixed(2),\n      distracting: +(secDistracting/3600).toFixed(2),\n      dev:        +(secDev/3600).toFixed(2),\n      social:     +(secSocial/3600).toFixed(2),\n    },\n    focusScore,\n    topDistractions,      // [{name, hours}]\n    distractionWindows    // [\"HH:MM (~N мин)\", ...]\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [896, -352],
+      "id": "7afd3b70-b4cf-48ab-bd0a-84f79ee358ab",
+      "name": "RT aggregate"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [2240, -112],
+      "id": "75fdeba6-faf7-4997-a890-dc1a59df3eb5",
+      "name": "Merge2"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [2480, 240],
+      "id": "f1162820-2a80-4aab-874e-4233087df62c",
+      "name": "Google Gemini Chat Model3"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ты — личный коуч продуктивности. Дай краткий, конкретный отчёт за день (до 600 символов). На основе данных за день:\n- Задачи: planned={{$json.plannedCount}}, done={{$json.doneCount}}, missed={{$json.missedCount}}\n- Несделанные (кратко): {{$json.missed.map(m => m.summary).join('; ')}}\n- Время: productive={{$json.hours.productive}}h, distracting={{$json.hours.distracting}}h, dev={{$json.hours.dev}}h, social={{$json.hours.social}}h\n- Топ дистракций: {{$json.topDistractions.map(t=>t.name+' '+t.hours+'h').join('; ')}}\n- Пики отвлечений: {{$json.distractionWindows.join(', ')}}\n- Focus score: {{ $json.focusScore }}.\n\nСформируй короткий отчёт на русском:\n1) Итог дня (1–2 предложения, без воды).\n2) Ключевые причины недоделок (списком, чётко, без эмоций).\n3) 2–3 конкретных шага на завтра (буллетами).\nЕсли missedCount>0 — добавь строгую, но конструктивную ремарку на 1–2 предложения.\nФормат: простой текст с буллетами \"•\", без HTML.",
+        "needsFallback": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [2464, 16],
+      "id": "89e1827a-fc94-44af-8743-07ee13fe7253",
+      "name": "Basic LLM Chain3"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [2608, 240],
+      "id": "cf1ff33a-9241-4493-b953-cec701b2ecd4",
+      "name": "Google Gemini Chat Model4"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=Сегодня: ✅ {{ $json.doneCount }}/{{ $json.plannedCount }}\nProd {{ $json.hours.productive }}h • Distr {{ $json.hours.distracting }}h\nТоп: {{ $json.topDistractions && $json.topDistractions.length\n  ? $json.topDistractions.map(d => `${d.name} ${(+d.hours).toFixed(2)}h`).join('; ')\n  : '—' }}\nЛичное резюме:\n{{ $json.llmText || $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_notification": true,
+          "parse_mode": "Markdown"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [3024, 96],
+      "id": "1961a6ff-a5db-44e9-9a54-86d732a925fc",
+      "name": "Telegram",
+      "webhookId": "={{ $env.TELEGRAM_WEBHOOK_ID }}",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "value": "<NOTION_DAILY_LOG_DATABASE_ID>",
+          "mode": "list",
+          "cachedResultName": "<NOTION_DAILY_LOG_DATABASE_ID>"
+        },
+        "title": "={{ $now.setZone('Asia/Novosibirsk').startOf('day').toFormat('yyyy-MM-dd') }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Dev (h)|number",
+              "numberValue": "={{ $json.hours.dev }}"
+            },
+            {
+              "key": "Distracting (h)|number",
+              "numberValue": "={{ $json.hours.distracting }}"
+            },
+            {
+              "key": "Done|number",
+              "numberValue": "={{ $json.doneCount }}"
+            },
+            {
+              "key": "Missed|number",
+              "numberValue": "={{ $json.missedCount }}"
+            },
+            {
+              "key": "Planned|number",
+              "numberValue": "={{ $json.plannedCount }}"
+            },
+            {
+              "key": "Productive (h)|number",
+              "numberValue": "={{ $json.hours.productive }}"
+            },
+            {
+              "key": "Social (h)|number",
+              "numberValue": "={{ $json.hours.social }}"
+            },
+            {
+              "key": "Top distractions|rich_text",
+              "textContent": "={{ $json.topDistractions && $json.topDistractions.length\n  ? $json.topDistractions.map(d => `${d.name} ${(+d.hours).toFixed(2)}h`).join('; ')\n  : '—' }}"
+            },
+            {
+              "key": "Reflection|rich_text",
+              "richText": true,
+              "text": {
+                "text": [
+                  {
+                    "text": "={{ $json.text }}",
+                    "annotationUi": {}
+                  }
+                ]
+              }
+            },
+            {
+              "key": "Focus Score|number",
+              "numberValue": "={{ $json.focusScore }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [3040, -208],
+      "id": "4095e923-9275-492c-9043-a8ea14d5ea10",
+      "name": "Create a database page"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [2816, -208],
+      "id": "2b9667c8-776f-4519-b585-0d3a66d56e4d",
+      "name": "Merge3"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "75fab3ed-8981-4eb6-bfae-5366a8b9bac5",
+              "name": "ntDoneIds",
+              "value": "[]",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1568, 496],
+      "id": "3f010f6d-93a8-47c9-b873-e24dfddb6ca4",
+      "name": "Edit Fields2"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "af07cd8f-9057-4ead-ba60-27f5790aea86",
+              "name": "ghDoneIds",
+              "value": "[]",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [2032, -640],
+      "id": "bc2ed86e-67aa-40c0-91db-33126961bbe1",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6b2a4d2b-1fd2-4fe8-bd73-4ced270ed2e2",
+              "leftValue": "={{$json.ghIds && $json.ghIds.length > 0}}",
+              "rightValue": "=true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1360, -640],
+      "id": "58ff2c73-9306-48d8-8414-95d5b9e5375f",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"query($searchQuery: String!) { search(query: $searchQuery, type: ISSUE, first: 100) { edges { node { ... on Issue { id projectItems(first: 10) { nodes { id } } } } } } }\",\n  \"variables\": {\n    \"searchQuery\": \"is:issue repo:<GITHUB_REPO_SLUG> is:closed closed:{{$now.setZone('Asia/Novosibirsk').toFormat('yyyy-MM-dd')}}\"\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [704, 16],
+      "id": "c7dcf3ea-9b9d-4768-87ce-dbf813210443",
+      "name": "github",
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst edges = response.data?.search?.edges || [];\n\n// Создаем Set, чтобы избежать дубликатов ID\nconst doneIdsSet = new Set();\n\nfor (const edge of edges) {\n  const node = edge.node;\n  if (!node) continue;\n\n  // // 1. Добавляем ID самой Issue\n  // doneIdsSet.add(node.id);\n\n  // 2. Добавляем ID всех связанных карточек на досках\n  const projectItems = node.projectItems?.nodes || [];\n  for (const item of projectItems) {\n    // Важно: в календаре у вас ID с префиксом gh_, а API возвращает без него.\n    // Приводим к единому формату, который используется в финальном узле.\n    doneIdsSet.add('gh_' + item.id);\n  }\n}\n\n// Превращаем Set обратно в массив\nconst ghDoneTodayIds = Array.from(doneIdsSet);\n\nreturn [{ json: { ghDoneTodayIds } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [912, 16],
+      "id": "be749ba1-4090-4cb3-becb-ebe36ba468ac",
+      "name": "Code in JavaScript5"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Get many events",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RT overview",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RT overview1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "github",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many events": {
+      "main": [
+        [
+          {
+            "node": "parse task ids",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "github2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "github2": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript3": {
+      "main": [
+        [
+          {
+            "node": "Get a database page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a database page": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "parse task ids": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [[]]
+    },
+    "Code in JavaScript4": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "RT overview": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RT overview1": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "RT aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RT aggregate": {
+      "main": [
+        [
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model3": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model4": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge2": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain3",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain3": {
+      "main": [
+        [
+          {
+            "node": "Merge3",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge3": {
+      "main": [
+        [
+          {
+            "node": "Create a database page",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields2": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [[]]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "github": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript5": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Novosibirsk",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "8e146384-c71e-41bc-97bc-5d34ba7959e8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a54e82602b0d2e6f156fc4df305970362c56c970bb3da943ea1f9ca3342662f2"
+  },
+  "id": "PGoSzRVSHG2EIGhb",
+  "tags": [
+    {
+      "createdAt": "2025-09-21T19:49:07.140Z",
+      "updatedAt": "2025-09-21T19:49:07.140Z",
+      "id": "7RkkabhPSPIuulM5",
+      "name": "Planner"
+    }
+  ]
+}
